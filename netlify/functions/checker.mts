@@ -160,10 +160,17 @@ export default async () => {
 		heartbeats[config.name].push(heartbeat)
 		heartbeats[config.name] = heartbeats[config.name].slice(-retention)
 		existing.uptime_pct = calculateUptime(heartbeats[config.name])
+
+		state.last_checked_at = now
+		await persist(store, state, heartbeats)
 	}
+}
 
-	state.last_checked_at = now
-
+async function persist(
+	store: ReturnType<typeof getStore>,
+	state: AllState,
+	heartbeats: AllHeartbeats,
+): Promise<void> {
 	try {
 		await store.setJSON(KEY_STATE, state)
 		await store.setJSON(KEY_HEARTBEATS, heartbeats)
