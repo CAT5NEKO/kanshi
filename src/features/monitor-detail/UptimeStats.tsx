@@ -15,7 +15,7 @@ export function UptimeStats({
 				gap: "10px",
 			}}
 		>
-			<StatBox label="Uptime" value={`${uptimePct.toFixed(2)}%`} />
+			<StatBox label="Recent Uptime" value={`${uptimePct.toFixed(2)}%`} />
 			<StatBox
 				label="Response Time"
 				value={responseTimeMs != null ? `${responseTimeMs}ms` : "N/A"}
