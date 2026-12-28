@@ -211,6 +211,15 @@ describe("checkUrl against a real HTTP server", () => {
 		expect(result).toEqual({ up: false, error: "DNS lookup failed" })
 	})
 
+	it("times out slow DNS lookups within the configured timeout", async () => {
+		const startedAt = Date.now()
+		const result = await checkUrl("https://slow-dns.example", 50, {
+			resolveHost: () => new Promise<string[]>(() => {}),
+		})
+		expect(result).toEqual({ up: false, error: "DNS lookup failed" })
+		expect(Date.now() - startedAt).toBeLessThan(500)
+	})
+
 	it("rejects unsupported protocols and invalid URLs", async () => {
 		expect(await checkUrl("ftp://example.com/file", 1000)).toEqual({
 			up: false,

@@ -77,7 +77,31 @@ async function defaultResolveHost(hostname: string): Promise<string[]> {
 	return results.map((entry) => entry.address)
 }
 
-async function validateHost(hostname: string, resolveHost: HostResolver): Promise<string | null> {
+async function resolveHostWithTimeout(
+	resolveHost: HostResolver,
+	hostname: string,
+	timeoutMs: number,
+): Promise<string[]> {
+	let timer: ReturnType<typeof setTimeout> | undefined
+	try {
+		return await Promise.race([
+			resolveHost(hostname),
+			new Promise<never>((_, reject) => {
+				timer = setTimeout(() => reject(new Error("DNS lookup timed out")), timeoutMs)
+			}),
+		])
+	} finally {
+		if (timer) {
+			clearTimeout(timer)
+		}
+	}
+}
+
+async function validateHost(
+	hostname: string,
+	resolveHost: HostResolver,
+	timeoutMs: number,
+): Promise<string | null> {
 	const bare =
 		hostname.startsWith("[") && hostname.endsWith("]") ? hostname.slice(1, -1) : hostname
 
@@ -87,7 +111,7 @@ async function validateHost(hostname: string, resolveHost: HostResolver): Promis
 
 	let addresses: string[]
 	try {
-		addresses = await resolveHost(bare)
+		addresses = await resolveHostWithTimeout(resolveHost, bare, timeoutMs)
 	} catch {
 		return "DNS lookup failed"
 	}
@@ -116,18 +140,24 @@ export async function checkUrl(
 		return { up: false, error: "Invalid URL" }
 	}
 
-	if (!options.allowPrivateHosts) {
-		const hostError = await validateHost(parsed.hostname, options.resolveHost ?? defaultResolveHost)
-		if (hostError) {
-			return { up: false, error: hostError }
-		}
-	}
-
 	const controller = new AbortController()
 	const timeout = setTimeout(() => controller.abort(), timeoutMs)
-	const start = Date.now()
+	const deadline = Date.now() + timeoutMs
 
 	try {
+		if (!options.allowPrivateHosts) {
+			const remaining = Math.max(1, deadline - Date.now())
+			const hostError = await validateHost(
+				parsed.hostname,
+				options.resolveHost ?? defaultResolveHost,
+				remaining,
+			)
+			if (hostError) {
+				return { up: false, error: hostError }
+			}
+		}
+
+		const start = Date.now()
 		let response = await fetch(url, {
 			method: "HEAD",
 			redirect: "manual",
@@ -146,7 +176,6 @@ export async function checkUrl(
 		}
 
 		const responseTime = Date.now() - start
-		clearTimeout(timeout)
 
 		if (response.body) {
 			await response.body.cancel().catch(() => {})
@@ -168,9 +197,10 @@ export async function checkUrl(
 			response_time_ms: responseTime,
 		}
 	} catch (err) {
-		clearTimeout(timeout)
 		const message = err instanceof Error ? err.message : String(err)
 		const truncated = message.length > 200 ? message.slice(0, 200) : message
 		return { up: false, error: truncated }
+	} finally {
+		clearTimeout(timeout)
 	}
 }
