@@ -314,14 +314,26 @@ function calculateUptime(heartbeats: HeartbeatEntry[]): number {
 }
 
 async function sendDiscord(webhookUrl: string, content: string): Promise<boolean> {
+	const controller = new AbortController()
+	const timeout = setTimeout(() => controller.abort(), 10_000)
 	try {
 		const res = await fetch(webhookUrl, {
 			method: "POST",
 			headers: { "Content-Type": "application/json" },
-			body: JSON.stringify({ content }),
+			body: JSON.stringify({ content, allowed_mentions: { parse: [] } }),
+			signal: controller.signal,
 		})
-		return res.ok
-	} catch {
+		if (!res.ok) {
+			const body = await res.text().catch(() => "")
+			console.error(`Discord webhook failed: ${res.status} ${body.slice(0, 200)}`)
+			return false
+		}
+		return true
+	} catch (err) {
+		const message = err instanceof Error ? err.message : String(err)
+		console.error(`Discord webhook request failed: ${message}`)
 		return false
+	} finally {
+		clearTimeout(timeout)
 	}
 }
