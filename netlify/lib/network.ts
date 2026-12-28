@@ -33,7 +33,6 @@ blockedAddresses.addSubnet("ff00::", 8, "ipv6")
 export type HostResolver = (hostname: string) => Promise<string[]>
 
 export interface CheckUrlOptions {
-	allowPrivateHosts?: boolean
 	resolveHost?: HostResolver
 }
 
@@ -145,16 +144,14 @@ export async function checkUrl(
 	const deadline = Date.now() + timeoutMs
 
 	try {
-		if (!options.allowPrivateHosts) {
-			const remaining = Math.max(1, deadline - Date.now())
-			const hostError = await validateHost(
-				parsed.hostname,
-				options.resolveHost ?? defaultResolveHost,
-				remaining,
-			)
-			if (hostError) {
-				return { up: false, error: hostError }
-			}
+		const remaining = Math.max(1, deadline - Date.now())
+		const hostError = await validateHost(
+			parsed.hostname,
+			options.resolveHost ?? defaultResolveHost,
+			remaining,
+		)
+		if (hostError) {
+			return { up: false, error: hostError }
 		}
 
 		const start = Date.now()

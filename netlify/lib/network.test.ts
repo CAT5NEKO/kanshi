@@ -23,11 +23,11 @@ async function startServer(
 		handler(req, res)
 	})
 	await new Promise<void>((resolve) => {
-		server.listen(0, "127.0.0.1", resolve)
+		server.listen(0, resolve)
 	})
 	const { port } = server.address() as AddressInfo
 	return {
-		url: `http://127.0.0.1:${port}`,
+		url: `http://localhost:${port}`,
 		requests,
 		close: () =>
 			new Promise<void>((resolve, reject) => {
@@ -45,6 +45,7 @@ async function startServer(
 
 describe("checkUrl against a real HTTP server", () => {
 	let server: TestServer
+	const localOptions = { resolveHost: async () => ["93.184.216.34"] }
 
 	beforeAll(async () => {
 		server = await startServer((req, res) => {
@@ -124,9 +125,7 @@ describe("checkUrl against a real HTTP server", () => {
 		["/server-error", 500, false],
 		["/unavailable", 503, false],
 	])("classifies %s with status %i as up=%s", async (path, status, up) => {
-		const result = await checkUrl(`${server.url}${path}`, 2000, {
-			allowPrivateHosts: true,
-		})
+		const result = await checkUrl(`${server.url}${path}`, 2000, localOptions)
 		expect(result.up).toBe(up)
 		expect(result.status_code).toBe(status)
 		expect(typeof result.response_time_ms).toBe("number")
@@ -134,9 +133,7 @@ describe("checkUrl against a real HTTP server", () => {
 
 	it("falls back to GET when HEAD returns 405", async () => {
 		const before = server.requests.length
-		const result = await checkUrl(`${server.url}/head-not-allowed`, 2000, {
-			allowPrivateHosts: true,
-		})
+		const result = await checkUrl(`${server.url}/head-not-allowed`, 2000, localOptions)
 		const requests = server.requests.slice(before)
 		expect(result.up).toBe(true)
 		expect(result.status_code).toBe(200)
@@ -145,9 +142,7 @@ describe("checkUrl against a real HTTP server", () => {
 
 	it("falls back to GET when HEAD returns 501", async () => {
 		const before = server.requests.length
-		const result = await checkUrl(`${server.url}/head-not-implemented`, 2000, {
-			allowPrivateHosts: true,
-		})
+		const result = await checkUrl(`${server.url}/head-not-implemented`, 2000, localOptions)
 		const requests = server.requests.slice(before)
 		expect(result.up).toBe(true)
 		expect(requests.map((request) => request.method)).toEqual(["HEAD", "GET"])
@@ -155,9 +150,7 @@ describe("checkUrl against a real HTTP server", () => {
 
 	it("does not fall back to GET when HEAD returns 500", async () => {
 		const before = server.requests.length
-		const result = await checkUrl(`${server.url}/head-error`, 2000, {
-			allowPrivateHosts: true,
-		})
+		const result = await checkUrl(`${server.url}/head-error`, 2000, localOptions)
 		const requests = server.requests.slice(before)
 		expect(result.up).toBe(false)
 		expect(result.status_code).toBe(500)
@@ -165,9 +158,7 @@ describe("checkUrl against a real HTTP server", () => {
 	})
 
 	it("aborts requests that exceed the timeout", async () => {
-		const result = await checkUrl(`${server.url}/slow`, 50, {
-			allowPrivateHosts: true,
-		})
+		const result = await checkUrl(`${server.url}/slow`, 50, localOptions)
 		expect(result.up).toBe(false)
 		expect(result.error).toBeTruthy()
 		expect(result.status_code).toBeUndefined()
