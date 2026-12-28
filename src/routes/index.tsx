@@ -1,7 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router"
 import { fetchStatus } from "@/shared/api"
 import { MonitorCard } from "@/features/dashboard/MonitorCard"
-import { usePolling } from "@/shared/hooks"
+import { usePolledResource } from "@/shared/hooks"
+import { StaleDataNotice } from "@/shared/StaleDataNotice"
 
 export const Route = createFileRoute("/")({
 	loader: async () => {
@@ -15,26 +16,39 @@ export const Route = createFileRoute("/")({
 })
 
 function DashboardPage() {
-	const data = Route.useLoaderData()
-	usePolling(60_000)
+	const initialData = Route.useLoaderData()
+	const { data, error } = usePolledResource(
+		initialData,
+		(signal) => fetchStatus(signal),
+		60_000,
+		"dashboard",
+	)
 
 	const monitors = Object.values(data.monitors)
 
 	if (monitors.length === 0) {
-		return <EmptyState />
+		return (
+			<>
+				<StaleDataNotice error={error} />
+				<EmptyState />
+			</>
+		)
 	}
 
 	const sorted = [...monitors].sort((a, b) => a.name.localeCompare(b.name))
 
 	return (
-		<div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
-			<h2 style={{ fontSize: "clamp(18px, 4vw, 24px)", fontWeight: 600, margin: 0 }}>
-				Monitors
-			</h2>
-			{sorted.map((m) => (
-				<MonitorCard key={m.name} monitor={m} />
-			))}
-		</div>
+		<>
+			<StaleDataNotice error={error} />
+			<div style={{ display: "flex", flexDirection: "column", gap: "12px" }}>
+				<h2 style={{ fontSize: "clamp(18px, 4vw, 24px)", fontWeight: 600, margin: 0 }}>
+					Monitors
+				</h2>
+				{sorted.map((m) => (
+					<MonitorCard key={m.name} monitor={m} />
+				))}
+			</div>
+		</>
 	)
 }
 

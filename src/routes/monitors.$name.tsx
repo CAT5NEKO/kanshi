@@ -3,7 +3,8 @@ import { fetchDetail } from "@/shared/api"
 import { StatusBadge } from "@/features/dashboard/StatusBadge"
 import { UptimeStats } from "@/features/monitor-detail/UptimeStats"
 import { HeartbeatTimeline } from "@/features/monitor-detail/HeartbeatTimeline"
-import { usePolling } from "@/shared/hooks"
+import { usePolledResource } from "@/shared/hooks"
+import { StaleDataNotice } from "@/shared/StaleDataNotice"
 
 export const Route = createFileRoute("/monitors/$name")({
 	loader: async ({ params }) => {
@@ -40,11 +41,18 @@ export const Route = createFileRoute("/monitors/$name")({
 })
 
 function MonitorDetailPage() {
-	const { monitor, heartbeats } = Route.useLoaderData()
-	usePolling(60_000)
+	const initialData = Route.useLoaderData()
+	const { data, error } = usePolledResource(
+		initialData,
+		(signal) => fetchDetail(initialData.monitor.name, signal),
+		60_000,
+		initialData.monitor.name,
+	)
+	const { monitor, heartbeats } = data
 
 	return (
 		<div style={{ display: "flex", flexDirection: "column", gap: "24px" }}>
+			<StaleDataNotice error={error} />
 			<div>
 				<Link
 					to="/"

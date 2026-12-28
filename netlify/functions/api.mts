@@ -15,13 +15,13 @@ interface AllHeartbeats {
 }
 
 export default async (req: Request, context: Context) => {
-	if (process.env.DEV_MODE) {
+	if (process.env.DEV_MODE === "true") {
 		return handleDevMode(req, context)
 	}
 
 	const store = getStore(STORE_NAME)
 	const url = new URL(req.url)
-	const name = context.params.name
+	const name = resolveMonitorName(url, context.params.name)
 
 	if (name) {
 		return handleDetail(store, name)
@@ -52,14 +52,14 @@ async function handleAll(store: ReturnType<typeof getStore>): Promise<Response> 
 		{
 			headers: {
 				"Content-Type": "application/json",
-				"Cache-Control": "public, max-age=30",
+				"Cache-Control": "no-cache",
 			},
 		},
 	)
 }
 
 async function handleDetail(store: ReturnType<typeof getStore>, name: string): Promise<Response> {
-	const decoded = decodeURIComponent(name)
+	const decoded = decodeParam(name)
 	const state = await readState(store)
 	const heartbeats = await readHeartbeats(store)
 
@@ -79,14 +79,33 @@ async function handleDetail(store: ReturnType<typeof getStore>, name: string): P
 		{
 			headers: {
 				"Content-Type": "application/json",
-				"Cache-Control": "public, max-age=30",
+				"Cache-Control": "no-cache",
 			},
 		},
 	)
 }
 
+function resolveMonitorName(url: URL, name: string | undefined): string | null {
+	const prefix = "/api/status/"
+	if (url.pathname.startsWith(prefix)) {
+		const encoded = url.pathname.slice(prefix.length)
+		if (encoded.length > 0) {
+			return encoded
+		}
+	}
+	return name ?? null
+}
+
+function decodeParam(value: string): string {
+	try {
+		return decodeURIComponent(value)
+	} catch {
+		return value
+	}
+}
+
 async function readState(store: ReturnType<typeof getStore>): Promise<AllState> {
-	const data = await store.get(KEY_STATE, { type: "json" })
+	const data = await store.get(KEY_STATE, { consistency: "strong", type: "json" })
 	if (data && typeof data === "object" && data.monitors) {
 		return data as AllState
 	}
@@ -94,7 +113,7 @@ async function readState(store: ReturnType<typeof getStore>): Promise<AllState> 
 }
 
 async function readHeartbeats(store: ReturnType<typeof getStore>): Promise<AllHeartbeats> {
-	const data = await store.get(KEY_HEARTBEATS, { type: "json" })
+	const data = await store.get(KEY_HEARTBEATS, { consistency: "strong", type: "json" })
 	if (data && typeof data === "object") {
 		return data as AllHeartbeats
 	}
@@ -103,7 +122,7 @@ async function readHeartbeats(store: ReturnType<typeof getStore>): Promise<AllHe
 
 function handleDevMode(req: Request, context: Context): Response {
 	const url = new URL(req.url)
-	const name = context.params.name
+	const name = resolveMonitorName(url, context.params.name)
 
 	if (name) {
 		return devDetail(name)
@@ -166,7 +185,7 @@ function devAll(): Response {
 }
 
 function devDetail(name: string): Response {
-	const decoded = decodeURIComponent(name)
+	const decoded = decodeParam(name)
 	const now = new Date().toISOString()
 	const monitors: Record<string, unknown> = {
 		"Example Site": {

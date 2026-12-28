@@ -83,7 +83,7 @@ export function MonitorCard({ monitor }: { monitor: MonitorState }) {
 				<div style={{ flex: 1, minWidth: 0 }}>
 					<UptimeBar pct={monitor.uptime_pct} />
 				</div>
-				{responseTime && (
+				{responseTime !== null && (
 					<span
 						style={{
 							fontSize: "11px",
@@ -111,7 +111,7 @@ export function MonitorCard({ monitor }: { monitor: MonitorState }) {
 
 function formatTimeAgo(iso: string): string {
 	const diff = Date.now() - new Date(iso).getTime()
-	const seconds = Math.floor(diff / 1000)
+	const seconds = Math.max(0, Math.floor(diff / 1000))
 	if (seconds < 60) return `${seconds}s`
 	const minutes = Math.floor(seconds / 60)
 	if (minutes < 60) return `${minutes}m`

@@ -39,16 +39,16 @@ export interface ApiDetailResponse {
 	heartbeats: HeartbeatEntry[]
 }
 
-export async function fetchStatus(): Promise<ApiStatusResponse> {
-	const res = await fetch("/api/status")
+export async function fetchStatus(signal?: AbortSignal): Promise<ApiStatusResponse> {
+	const res = await fetch("/api/status", { signal })
 	if (!res.ok) {
 		throw new Error(`Status fetch failed: ${res.status}`)
 	}
 	return res.json()
 }
 
-export async function fetchDetail(name: string): Promise<ApiDetailResponse> {
-	const res = await fetch(`/api/status/${encodeURIComponent(name)}`)
+export async function fetchDetail(name: string, signal?: AbortSignal): Promise<ApiDetailResponse> {
+	const res = await fetch(`/api/status/${encodeURIComponent(name)}`, { signal })
 	if (!res.ok) {
 		throw new Error(`Detail fetch failed: ${res.status}`)
 	}
