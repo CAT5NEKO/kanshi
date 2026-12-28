@@ -15,7 +15,7 @@ interface AllHeartbeats {
 }
 
 export default async (req: Request, context: Context) => {
-	if (process.env.DEV_MODE) {
+	if (process.env.DEV_MODE === "true") {
 		return handleDevMode(req, context)
 	}
 

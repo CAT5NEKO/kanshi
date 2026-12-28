@@ -58,7 +58,7 @@ const PRIVATE_IP_PATTERNS = [
 ]
 
 export default async () => {
-	if (process.env.DEV_MODE) {
+	if (process.env.DEV_MODE === "true") {
 		return
 	}
 
