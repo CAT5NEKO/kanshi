@@ -2,6 +2,19 @@ import { lookup } from "node:dns/promises"
 import { BlockList, isIP } from "node:net"
 import type { CheckResult } from "./monitor"
 
+const DIAGNOSTIC_HEADER_NAMES = [
+	"server",
+	"cf-ray",
+	"cf-mitigated",
+	"cf-cache-status",
+	"content-type",
+	"content-length",
+	"location",
+	"x-powered-by",
+]
+
+const BODY_SNIPPET_MAX_BYTES = 512
+
 const blockedAddresses = new BlockList()
 
 blockedAddresses.addSubnet("0.0.0.0", 8, "ipv4")
@@ -124,6 +137,50 @@ async function validateHost(
 	return null
 }
 
+function collectDiagnosticHeaders(headers: Headers): Record<string, string> {
+	const collected: Record<string, string> = {}
+	for (const name of DIAGNOSTIC_HEADER_NAMES) {
+		const value = headers.get(name)
+		if (value) {
+			collected[name] = value
+		}
+	}
+	return collected
+}
+
+async function readBodySnippet(response: Response): Promise<string> {
+	if (!response.body) {
+		return ""
+	}
+	const reader = response.body.getReader()
+	const chunks: Uint8Array[] = []
+	let total = 0
+	try {
+		while (total < BODY_SNIPPET_MAX_BYTES) {
+			const { done, value } = await reader.read()
+			if (done) {
+				break
+			}
+			if (!value || value.length === 0) {
+				continue
+			}
+			const remaining = BODY_SNIPPET_MAX_BYTES - total
+			const chunk = value.length > remaining ? value.slice(0, remaining) : value
+			chunks.push(chunk)
+			total += chunk.length
+		}
+	} finally {
+		await reader.cancel().catch(() => {})
+	}
+	const merged = new Uint8Array(total)
+	let offset = 0
+	for (const chunk of chunks) {
+		merged.set(chunk, offset)
+		offset += chunk.length
+	}
+	return new TextDecoder().decode(merged).replace(/\s+/g, " ").trim()
+}
+
 export async function checkUrl(
 	url: string,
 	timeoutMs: number,
@@ -155,8 +212,9 @@ export async function checkUrl(
 		}
 
 		const start = Date.now()
+		let method = "HEAD"
 		let response = await fetch(url, {
-			method: "HEAD",
+			method,
 			redirect: "manual",
 			signal: controller.signal,
 		})
@@ -165,8 +223,9 @@ export async function checkUrl(
 			if (response.body) {
 				await response.body.cancel().catch(() => {})
 			}
+			method = "GET"
 			response = await fetch(url, {
-				method: "GET",
+				method,
 				redirect: "manual",
 				signal: controller.signal,
 			})
@@ -174,18 +233,41 @@ export async function checkUrl(
 
 		const responseTime = Date.now() - start
 
-		if (response.body) {
-			await response.body.cancel().catch(() => {})
-		}
-
 		if (response.status >= 400) {
+			let diagnosticResponse = response
+			let diagnosticMethod = method
+			if (method === "HEAD") {
+				if (response.body) {
+					await response.body.cancel().catch(() => {})
+				}
+				try {
+					const getResponse = await fetch(url, {
+						method: "GET",
+						redirect: "manual",
+						signal: controller.signal,
+					})
+					diagnosticResponse = getResponse
+					diagnosticMethod = "GET"
+				} catch {}
+			}
+			const body = await readBodySnippet(diagnosticResponse).catch(() => "")
 			const statusText = response.statusText ? ` ${response.statusText}` : ""
 			return {
 				up: false,
 				status_code: response.status,
 				response_time_ms: responseTime,
 				error: `HTTP ${response.status}${statusText}`,
+				diagnostics: {
+					method: diagnosticMethod,
+					status_code: diagnosticResponse.status,
+					headers: collectDiagnosticHeaders(diagnosticResponse.headers),
+					body,
+				},
 			}
+		}
+
+		if (response.body) {
+			await response.body.cancel().catch(() => {})
 		}
 
 		return {

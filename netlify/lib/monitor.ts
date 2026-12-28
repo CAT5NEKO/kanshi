@@ -29,11 +29,19 @@ export interface AllHeartbeats {
 	[name: string]: HeartbeatEntry[]
 }
 
+export interface ResponseDiagnostics {
+	method: string
+	status_code: number
+	headers: Record<string, string>
+	body: string
+}
+
 export interface CheckResult {
 	up: boolean
 	status_code?: number
 	response_time_ms?: number
 	error?: string
+	diagnostics?: ResponseDiagnostics
 }
 
 export interface Notification {

@@ -97,6 +97,29 @@ describe("checkUrl against a real HTTP server", () => {
 						res.end("ok")
 					}
 					break
+				case "/forbidden":
+					res.writeHead(403, {
+						"Content-Type": "text/plain",
+						"Server": "origin-server",
+						"X-Powered-By": "origin-app",
+						"Set-Cookie": "session=secret",
+					})
+					res.end("Forbidden by origin")
+					break
+				case "/cloudflare-block":
+					res.writeHead(403, {
+						"Content-Type": "text/html",
+						"Server": "cloudflare",
+						"CF-Ray": "a71211a8cbc90a3a-KIX",
+					})
+					res.end(
+						"<html><head><title>Attention Required! | Cloudflare</title></head><body><h1>Sorry, you have been blocked</h1></body></html>",
+					)
+					break
+				case "/huge-error":
+					res.writeHead(500)
+					res.end("x".repeat(2000))
+					break
 				case "/slow": {
 					const timer = setTimeout(() => {
 						if (!res.destroyed) {
@@ -148,13 +171,14 @@ describe("checkUrl against a real HTTP server", () => {
 		expect(requests.map((request) => request.method)).toEqual(["HEAD", "GET"])
 	})
 
-	it("does not fall back to GET when HEAD returns 500", async () => {
+	it("keeps HEAD failures as down even when a diagnostic GET succeeds", async () => {
 		const before = server.requests.length
 		const result = await checkUrl(`${server.url}/head-error`, 2000, localOptions)
 		const requests = server.requests.slice(before)
 		expect(result.up).toBe(false)
 		expect(result.status_code).toBe(500)
-		expect(requests.map((request) => request.method)).toEqual(["HEAD"])
+		expect(result.diagnostics).toMatchObject({ method: "GET", status_code: 200 })
+		expect(requests.map((request) => request.method)).toEqual(["HEAD", "GET"])
 	})
 
 	it("aborts requests that exceed the timeout", async () => {
@@ -162,6 +186,39 @@ describe("checkUrl against a real HTTP server", () => {
 		expect(result.up).toBe(false)
 		expect(result.error).toBeTruthy()
 		expect(result.status_code).toBeUndefined()
+	})
+
+	it("captures origin response diagnostics without exposing cookies", async () => {
+		const result = await checkUrl(`${server.url}/forbidden`, 2000, localOptions)
+		expect(result.up).toBe(false)
+		expect(result.status_code).toBe(403)
+		expect(result.error).toBe("HTTP 403 Forbidden")
+		expect(result.diagnostics).toMatchObject({
+			method: "GET",
+			status_code: 403,
+			headers: {
+				"content-type": "text/plain",
+				server: "origin-server",
+				"x-powered-by": "origin-app",
+			},
+			body: "Forbidden by origin",
+		})
+		expect(result.diagnostics?.headers["set-cookie"]).toBeUndefined()
+	})
+
+	it("captures Cloudflare block response diagnostics", async () => {
+		const result = await checkUrl(`${server.url}/cloudflare-block`, 2000, localOptions)
+		expect(result.up).toBe(false)
+		expect(result.status_code).toBe(403)
+		expect(result.diagnostics?.headers.server).toBe("cloudflare")
+		expect(result.diagnostics?.headers["cf-ray"]).toBe("a71211a8cbc90a3a-KIX")
+		expect(result.diagnostics?.body).toContain("Sorry, you have been blocked")
+	})
+
+	it("truncates large error response bodies", async () => {
+		const result = await checkUrl(`${server.url}/huge-error`, 2000, localOptions)
+		expect(result.up).toBe(false)
+		expect(result.diagnostics?.body).toHaveLength(512)
 	})
 
 	it("blocks literal private IPv4 addresses", async () => {

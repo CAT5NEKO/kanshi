@@ -78,6 +78,21 @@ export default async () => {
 			}
 
 			const result = await checkUrl(config.url, timeoutMs)
+			if (!result.up) {
+				console.error(
+					JSON.stringify({
+						message: "Monitor check failed",
+						monitor: config.name,
+						url: config.url,
+						checked_at: now,
+						status_code: result.status_code ?? null,
+						response_time_ms: result.response_time_ms ?? null,
+						error: result.error ?? null,
+						headers: result.diagnostics?.headers ?? null,
+						body: result.diagnostics?.body ?? null,
+					}),
+				)
+			}
 			const evaluation = evaluateCheck(existing, result, now, notifyAfter, Boolean(discordUrl))
 			let nextState = evaluation.nextState
 
