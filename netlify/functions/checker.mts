@@ -2,6 +2,7 @@ import { getStore } from "@netlify/blobs"
 import type { Config } from "@netlify/functions"
 import { parseMonitorConfigs, type MonitorConfig } from "../lib/config"
 import { sendDiscord } from "../lib/discord"
+import { acquireLock, releaseLock } from "../lib/lock"
 import {
 	calculateUptime,
 	createMonitorState,
@@ -35,68 +36,86 @@ export default async () => {
 		return
 	}
 
-	if (monitorConfigs.length === 0) {
-		return
-	}
-
 	const timeoutMs = parseEnvInt(process.env.CHECK_TIMEOUT_MS, 10000)
 	const notifyAfter = parseEnvInt(process.env.NOTIFY_AFTER_FAILURES, 5)
 	const retention = parseEnvInt(process.env.HEARTBEAT_RETENTION, 100)
 	const discordUrl = process.env.DISCORD_WEBHOOK_URL
 
 	const store = getStore(STORE_NAME)
-	const state = await readState(store)
-	const heartbeats = await readHeartbeats(store)
-	const now = new Date().toISOString()
-
-	const activeNames = new Set(monitorConfigs.map((monitor) => monitor.name))
-	for (const name of Object.keys(state.monitors)) {
-		if (!activeNames.has(name)) {
-			delete state.monitors[name]
-			delete heartbeats[name]
-		}
+	const lock = await acquireLock(store)
+	if (!lock) {
+		console.log("Skipping check because another invocation is running")
+		return
 	}
 
-	for (const config of monitorConfigs) {
-		let existing = state.monitors[config.name]
+	try {
+		const state = await readState(store)
+		const heartbeats = await readHeartbeats(store)
+		const now = new Date().toISOString()
 
-		if (!existing) {
-			existing = createMonitorState(config.name, config.url)
-		} else if (existing.url !== config.url) {
-			existing = createMonitorState(config.name, config.url)
-			delete heartbeats[config.name]
-		}
-
-		const result = await checkUrl(config.url, timeoutMs)
-		const evaluation = evaluateCheck(existing, result, now, notifyAfter, Boolean(discordUrl))
-
-		if (evaluation.notification && discordUrl) {
-			const sent = await sendDiscord(discordUrl, evaluation.notification.content)
-			if (sent && evaluation.notification.kind === "down") {
-				evaluation.nextState.notification_sent = true
+		const activeNames = new Set(monitorConfigs.map((monitor) => monitor.name))
+		for (const name of Object.keys(state.monitors)) {
+			if (!activeNames.has(name)) {
+				delete state.monitors[name]
+				delete heartbeats[name]
 			}
 		}
 
-		const nextState = evaluation.nextState
-		state.monitors[config.name] = nextState
-
-		const heartbeat: HeartbeatEntry = {
-			status: nextState.status,
-			status_code: result.status_code ?? null,
-			response_time_ms: result.response_time_ms ?? null,
-			error: result.error ?? null,
-			checked_at: now,
+		if (monitorConfigs.length === 0) {
+			state.last_checked_at = now
+			await persist(store, state, heartbeats)
+			return
 		}
 
-		if (!heartbeats[config.name]) {
-			heartbeats[config.name] = []
-		}
-		heartbeats[config.name].push(heartbeat)
-		heartbeats[config.name] = heartbeats[config.name].slice(-retention)
-		nextState.uptime_pct = calculateUptime(heartbeats[config.name])
+		for (const config of monitorConfigs) {
+			let existing = state.monitors[config.name]
 
-		state.last_checked_at = now
-		await persist(store, state, heartbeats)
+			if (!existing) {
+				existing = createMonitorState(config.name, config.url)
+			} else if (existing.url !== config.url) {
+				existing = createMonitorState(config.name, config.url)
+				delete heartbeats[config.name]
+			}
+
+			const result = await checkUrl(config.url, timeoutMs)
+			const evaluation = evaluateCheck(existing, result, now, notifyAfter, Boolean(discordUrl))
+			let nextState = evaluation.nextState
+
+			if (evaluation.notification && discordUrl) {
+				const sent = await sendDiscord(discordUrl, evaluation.notification.content)
+				if (sent && evaluation.notification.kind === "down") {
+					nextState = { ...nextState, notification_sent: true }
+				}
+			}
+
+			const heartbeat: HeartbeatEntry = {
+				status: nextState.status,
+				status_code: result.status_code ?? null,
+				response_time_ms: result.response_time_ms ?? null,
+				error: result.error ?? null,
+				checked_at: now,
+			}
+
+			if (!heartbeats[config.name]) {
+				heartbeats[config.name] = []
+			}
+			heartbeats[config.name].push(heartbeat)
+			heartbeats[config.name] = heartbeats[config.name].slice(-retention)
+			nextState = {
+				...nextState,
+				uptime_pct: calculateUptime(heartbeats[config.name]),
+			}
+			state.monitors[config.name] = nextState
+
+			state.last_checked_at = now
+			await persist(store, state, heartbeats)
+		}
+	} finally {
+		try {
+			await releaseLock(store, lock)
+		} catch (err) {
+			console.error("Failed to release check lock", err)
+		}
 	}
 }
 
