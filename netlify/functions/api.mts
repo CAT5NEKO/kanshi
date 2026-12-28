@@ -86,9 +86,6 @@ async function handleDetail(store: ReturnType<typeof getStore>, name: string): P
 }
 
 function resolveMonitorName(url: URL, name: string | undefined): string | null {
-	if (name) {
-		return name
-	}
 	const prefix = "/api/status/"
 	if (url.pathname.startsWith(prefix)) {
 		const encoded = url.pathname.slice(prefix.length)
@@ -96,7 +93,7 @@ function resolveMonitorName(url: URL, name: string | undefined): string | null {
 			return encoded
 		}
 	}
-	return null
+	return name ?? null
 }
 
 function decodeParam(value: string): string {

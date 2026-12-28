@@ -42,6 +42,12 @@ describe("parseMonitorConfigs", () => {
 		)
 	})
 
+	it("rejects names containing a slash", () => {
+		expect(() =>
+			parseMonitorConfigs('[{"name":"API/Web","url":"https://example.com"}]'),
+		).toThrow("Monitor name must not contain '/': API/Web")
+	})
+
 	it("rejects duplicate names", () => {
 		expect(() =>
 			parseMonitorConfigs(

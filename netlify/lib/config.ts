@@ -22,6 +22,9 @@ export function parseMonitorConfigs(json: string): MonitorConfig[] {
 		if (name.trim().length === 0 || url.trim().length === 0) {
 			throw new Error("Each monitor must have non-empty name and url")
 		}
+		if (name.includes("/")) {
+			throw new Error(`Monitor name must not contain '/': ${name}`)
+		}
 		if (seen.has(name)) {
 			throw new Error(`Duplicate monitor name: ${name}`)
 		}
