@@ -104,8 +104,10 @@ export default async () => {
 		if (!existing) {
 			existing = createMonitorState(config.name, config.url)
 			state.monitors[config.name] = existing
-		} else {
-			existing.url = config.url
+		} else if (existing.url !== config.url) {
+			existing = createMonitorState(config.name, config.url)
+			state.monitors[config.name] = existing
+			delete heartbeats[config.name]
 		}
 
 		const result = await checkUrl(config.url, timeoutMs)
