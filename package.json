@@ -5,9 +5,9 @@
 	"type": "module",
 	"scripts": {
 		"dev": "vite",
-		"build": "tsc -b && vite build",
+		"build": "tsc -b && tsc -p tsconfig.functions.json --noEmit && vite build",
 		"preview": "vite preview",
-		"typecheck": "tsc -b --noEmit",
+		"typecheck": "tsc -b --noEmit && tsc -p tsconfig.functions.json --noEmit",
 		"format": "prettier --write ."
 	},
 	"dependencies": {
