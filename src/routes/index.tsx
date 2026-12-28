@@ -17,7 +17,12 @@ export const Route = createFileRoute("/")({
 
 function DashboardPage() {
 	const initialData = Route.useLoaderData()
-	const { data, error } = usePolledResource(initialData, fetchStatus, 60_000)
+	const { data, error } = usePolledResource(
+		initialData,
+		(signal) => fetchStatus(signal),
+		60_000,
+		"dashboard",
+	)
 
 	const monitors = Object.values(data.monitors)
 

@@ -5,46 +5,68 @@ export interface PolledResource<T> {
 	error: string | null
 }
 
+interface ResourceState<T> {
+	key: string
+	data: T
+	error: string | null
+}
+
 export function usePolledResource<T>(
 	initialData: T,
-	fetcher: () => Promise<T>,
+	fetcher: (signal: AbortSignal) => Promise<T>,
 	ms: number,
+	key: string,
 ): PolledResource<T> {
-	const [data, setData] = useState<T>(initialData)
-	const [error, setError] = useState<string | null>(null)
+	const [state, setState] = useState<ResourceState<T>>({
+		key,
+		data: initialData,
+		error: null,
+	})
 	const fetcherRef = useRef(fetcher)
+
+	if (state.key !== key) {
+		setState({ key, data: initialData, error: null })
+	}
 
 	useEffect(() => {
 		fetcherRef.current = fetcher
 	}, [fetcher])
 
 	useEffect(() => {
-		setData(initialData)
-		setError(null)
-	}, [initialData])
-
-	useEffect(() => {
 		let cancelled = false
 		let inFlight = false
+		let controller: AbortController | null = null
+		let lastAttemptAt = 0
+		const cooldownMs = Math.min(ms, 1000)
 
 		const refresh = async () => {
-			if (cancelled || inFlight || document.visibilityState !== "visible") {
+			const now = Date.now()
+			if (
+				cancelled ||
+				inFlight ||
+				document.visibilityState !== "visible" ||
+				now - lastAttemptAt < cooldownMs
+			) {
 				return
 			}
+			lastAttemptAt = now
 			inFlight = true
+			controller = new AbortController()
 			try {
-				const next = await fetcherRef.current()
+				const next = await fetcherRef.current(controller.signal)
 				if (!cancelled) {
-					setData(next)
-					setError(null)
+					setState({ key, data: next, error: null })
 				}
 			} catch (err) {
 				if (!cancelled) {
 					const message = err instanceof Error ? err.message : String(err)
-					setError(message)
+					setState((previous) =>
+						previous.key === key ? { ...previous, error: message } : previous,
+					)
 				}
 			} finally {
 				inFlight = false
+				controller = null
 			}
 		}
 
@@ -59,10 +81,11 @@ export function usePolledResource<T>(
 		document.addEventListener("visibilitychange", onVisibilityChange)
 		return () => {
 			cancelled = true
+			controller?.abort()
 			clearInterval(id)
 			document.removeEventListener("visibilitychange", onVisibilityChange)
 		}
-	}, [ms])
+	}, [key, ms])
 
-	return { data, error }
+	return { data: state.data, error: state.error }
 }

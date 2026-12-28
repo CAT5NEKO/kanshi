@@ -44,8 +44,9 @@ function MonitorDetailPage() {
 	const initialData = Route.useLoaderData()
 	const { data, error } = usePolledResource(
 		initialData,
-		() => fetchDetail(initialData.monitor.name),
+		(signal) => fetchDetail(initialData.monitor.name, signal),
 		60_000,
+		initialData.monitor.name,
 	)
 	const { monitor, heartbeats } = data
 
