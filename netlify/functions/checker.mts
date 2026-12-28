@@ -70,8 +70,9 @@ export default async () => {
 	let monitorConfigs: MonitorConfig[]
 	try {
 		monitorConfigs = parseMonitorConfigs(monitorsJson)
-	} catch {
-		console.error("Failed to parse MONITORS env")
+	} catch (err) {
+		const message = err instanceof Error ? err.message : String(err)
+		console.error(`Failed to parse MONITORS env: ${message}`)
 		return
 	}
 
@@ -98,10 +99,6 @@ export default async () => {
 	}
 
 	for (const config of monitorConfigs) {
-		if (config.name.length === 0 || config.url.length === 0) {
-			continue
-		}
-
 		let existing = state.monitors[config.name]
 
 		if (!existing) {
@@ -188,11 +185,21 @@ function parseMonitorConfigs(json: string): MonitorConfig[] {
 	if (!Array.isArray(raw)) {
 		throw new Error("MONITORS must be a JSON array")
 	}
+	const seen = new Set<string>()
 	return raw.map((item): MonitorConfig => {
 		if (typeof item.name !== "string" || typeof item.url !== "string") {
 			throw new Error("Each monitor must have name and url strings")
 		}
-		return { name: item.name as string, url: item.url as string }
+		const name = item.name as string
+		const url = item.url as string
+		if (name.trim().length === 0 || url.trim().length === 0) {
+			throw new Error("Each monitor must have non-empty name and url")
+		}
+		if (seen.has(name)) {
+			throw new Error(`Duplicate monitor name: ${name}`)
+		}
+		seen.add(name)
+		return { name, url }
 	})
 }
 
