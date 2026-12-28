@@ -244,17 +244,42 @@ async function checkUrl(
 
 	const controller = new AbortController()
 	const timeout = setTimeout(() => controller.abort(), timeoutMs)
+	const start = Date.now()
 
 	try {
-		const start = Date.now()
-		const response = await fetch(url, {
+		let response = await fetch(url, {
 			method: "HEAD",
 			redirect: "manual",
 			signal: controller.signal,
 		})
-		const responseTime = Date.now() - start
 
+		if (response.status === 405 || response.status === 501) {
+			if (response.body) {
+				await response.body.cancel().catch(() => {})
+			}
+			response = await fetch(url, {
+				method: "GET",
+				redirect: "manual",
+				signal: controller.signal,
+			})
+		}
+
+		const responseTime = Date.now() - start
 		clearTimeout(timeout)
+
+		if (response.body) {
+			await response.body.cancel().catch(() => {})
+		}
+
+		if (response.status >= 400) {
+			const statusText = response.statusText ? ` ${response.statusText}` : ""
+			return {
+				up: false,
+				status_code: response.status,
+				response_time_ms: responseTime,
+				error: `HTTP ${response.status}${statusText}`,
+			}
+		}
 
 		return {
 			up: true,
