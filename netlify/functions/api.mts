@@ -21,7 +21,7 @@ export default async (req: Request, context: Context) => {
 
 	const store = getStore(STORE_NAME)
 	const url = new URL(req.url)
-	const name = context.params.name
+	const name = resolveMonitorName(url, context.params.name)
 
 	if (name) {
 		return handleDetail(store, name)
@@ -85,6 +85,20 @@ async function handleDetail(store: ReturnType<typeof getStore>, name: string): P
 	)
 }
 
+function resolveMonitorName(url: URL, name: string | undefined): string | null {
+	if (name) {
+		return name
+	}
+	const prefix = "/api/status/"
+	if (url.pathname.startsWith(prefix)) {
+		const encoded = url.pathname.slice(prefix.length)
+		if (encoded.length > 0) {
+			return encoded
+		}
+	}
+	return null
+}
+
 function decodeParam(value: string): string {
 	try {
 		return decodeURIComponent(value)
@@ -111,7 +125,7 @@ async function readHeartbeats(store: ReturnType<typeof getStore>): Promise<AllHe
 
 function handleDevMode(req: Request, context: Context): Response {
 	const url = new URL(req.url)
-	const name = context.params.name
+	const name = resolveMonitorName(url, context.params.name)
 
 	if (name) {
 		return devDetail(name)
